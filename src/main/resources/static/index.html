@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Chat</title>
+    <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/stompjs@2.3.3/lib/stomp.min.js"></script>
+</head>
+<body>
+
+<h3>Simple Chat</h3>
+
+<label>Your ID:</label>
+<input id="senderId" placeholder="1"/>
+
+<label>Your Name:</label>
+<input id="senderName" placeholder="Daxin"/>
+
+<label>Receiver ID:</label>
+<input id="receiverId" placeholder="2"/>
+
+<button onclick="connect()">Connect</button>
+
+<br><br>
+
+<input id="message" placeholder="Type message"/>
+<button id="sendBtn" onclick="sendMessage()" disabled>Send</button>
+
+<ul id="chat"></ul>
+
+<script>
+    let stompClient = null;
+    let isConnected = false;
+    let chatId = null;
+
+    // ✅ FIXED: numeric sorting
+    function generateChatId(id1, id2) {
+        return [Number(id1), Number(id2)].sort((a, b) => a - b).join("_");
+    }
+
+    function connect() {
+
+        const senderId = document.getElementById("senderId").value.trim();
+        const receiverId = document.getElementById("receiverId").value.trim();
+
+        // ✅ validation
+        if (!senderId || !receiverId) {
+            alert("Enter senderId and receiverId");
+            return;
+        }
+
+        chatId = generateChatId(senderId, receiverId);
+
+        console.log("Chat ID:", chatId);
+
+        const socket = new SockJS('/ws');
+        stompClient = Stomp.over(socket);
+
+        stompClient.connect({}, function () {
+            console.log("Connected");
+            isConnected = true;
+
+            document.getElementById("sendBtn").disabled = false;
+
+            // ✅ subscribe AFTER connect
+            stompClient.subscribe('/topic/chat/' + chatId, function (msg) {
+                console.log("Received:", msg.body);
+                const message = JSON.parse(msg.body);
+                showMessage(message);
+            });
+
+            // ✅ load history safely
+            fetch('/messages/' + chatId)
+                .then(res => res.json())
+                .then(messages => {
+                    if (Array.isArray(messages)) {
+                        messages.forEach(showMessage);
+                    } else {
+                        console.error("Invalid response:", messages);
+                    }
+                });
+        }, function (error) {
+            console.error("Connection error:", error);
+        });
+    }
+
+    function sendMessage() {
+
+        if (!isConnected) {
+            alert("Connect first!");
+            return;
+        }
+
+        if (!chatId || chatId === "_") {
+            alert("Invalid chatId. Reconnect properly.");
+            return;
+        }
+
+        const senderId = document.getElementById("senderId").value;
+        const senderName = document.getElementById("senderName").value;
+        const content = document.getElementById("message").value;
+
+        if (!content) {
+            alert("Message cannot be empty");
+            return;
+        }
+
+        const message = {
+            senderId: Number(senderId),   // ✅ ensure number
+            senderName: senderName,
+            content: content,
+            chatId: chatId
+        };
+
+        console.log("Sending:", message);
+
+        stompClient.send("/app/chat.send", {}, JSON.stringify(message));
+
+        document.getElementById("message").value = ""; // clear input
+    }
+
+    function showMessage(message) {
+        const li = document.createElement("li");
+        li.innerText = message.senderName + ": " + message.content;
+        document.getElementById("chat").appendChild(li);
+    }
+</script>
+
+</body>
+</html>
